@@ -1,0 +1,8 @@
+pandas         # Data manipulation and CSV I/O
+numpy          # Arrays, numeric ops (used indirectly via pandas)
+pytest         # For running tests/test_basic_sanity.py
+streamlit      # For building web apps
+plotly         # For interactive plots in web apps
+requests       # For making HTTP requests to US Census/USAspending APIs
+matplotlib     # Static plotting library (used in EDA)
+jupyterlab     # For running the analysis notebooks (.ipynb files)

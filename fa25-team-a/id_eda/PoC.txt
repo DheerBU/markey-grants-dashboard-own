@@ -1,0 +1,469 @@
+# Federal Grant Cancellation & Rescission Tracking: Proof of Concept
+
+**Prepared for:** Senator Ed Markey's Office  
+**Project Type:** Proof of Concept (PoC)  
+**Dataset:** USAspending.gov Assistance Prime Transactions (Massachusetts, FY2021–FY2025)
+
+---
+
+## Executive Summary
+
+This proof of concept demonstrates a systematic approach to identifying, classifying, and validating federal grant cancellations and rescissions using publicly available USAspending.gov data. The methodology successfully:
+
+- **Classified 43,933 unique federal awards** to Massachusetts across five distinct categories
+- **Identified $14.6 billion in de-obligations** (8.7% of total positive obligations)
+- **Validated news reports** by matching data-driven classifications to real-world funding terminations
+- **Revealed transparency gaps** in public federal spending data that limit accountability
+
+## 2025 Executive Summary
+
+- **19,079 2025 Transactions** in our data set
+- **$3,253,602,971 Total Deobligations** 
+- **16.64% Deobligation Rate**
+
+---
+
+## Problem Statement
+
+Federal agencies can cancel or rescind grant funding after awards are announced, but tracking these actions is challenging because:
+
+1. **Modification codes E (cancellation) and F (rescission) are not publicly available** in USAspending downloads
+2. De-obligations may be reported **months after** the actual funding decision
+3. **Multiple transaction records** (corrections, duplicates) create double-counting risks
+4. No standard method exists to distinguish between true rescissions and administrative adjustments
+---
+
+## Methodology
+
+### 1. Data Processing Pipeline
+
+**Input:** `Assistance_PrimeTransactions_2025-10-09_H19M31S57_1.csv`  
+- 133,087 transactions  
+- 43,933 unique awards  
+- Date range: FY2021–FY2025
+
+**Key transformations:**
+- Normalized award IDs across multiple column formats (`award_id_fain`, `award_id_uri`, `assistance_award_unique_key`)
+- Converted `action_date` to datetime and `federal_action_obligation` to numeric
+- Sorted chronologically by award and date for cumulative tracking
+
+### 2. Classification Logic
+
+Awards are classified using **cumulative obligation tracking** and **outlay-aware logic**:
+
+| Classification | Definition | Criteria |
+|----------------|------------|----------|
+| **CANCELLATION** | Award terminated before disbursement | Final obligation ≤ 0, outlays = 0 |
+| **RESCISSION** | Funds paid out, then clawed back | Final obligation ≤ 0, outlays > 0 |
+| **PARTIAL_RES_CUM_POS** | Partial funding reduction | Negative transactions, final obligation > 0, outlays > 0 |
+| **ADMIN_OR_PREPAY_ADJ** | Pre-disbursement adjustment | Negative transactions, final obligation > 0, outlays = 0 |
+| **NO_DEOBLIGATION** | No funding reductions | No negative transactions |
+
+### 3. Validation Workflow
+
+**News Article → Data Verification:**
+
+1. Extract award details from news reports (recipient, amount, date, agency)
+2. Search dataset using `search_by_recipient()` function
+3. Analyze transaction history with `detailed_award_analysis()`
+4. Compare classification, dollar amounts, and dates
+5. Handle duplicate/correction records via deduplication logic
+
+---
+
+## Key Findings
+
+### Dataset-Wide Statistics (FY2021–FY2025)
+
+- **Total transactions:** 133,087
+- **Unique awards:** 43,933
+- **De-obligation transactions:** 17,286 (13.0% of all transactions)
+- **Awards with ≥1 de-obligation:** 13,726 (31.2% of all awards)
+
+### Financial Impact
+
+- **Total positive obligations:** $167.6 billion
+- **Total de-obligations:** $14.57 billion
+- **De-obligation rate:** 8.7%
+
+### Classification Breakdown
+
+| Category | Awards | De-obligated Amount |
+|----------|--------|---------------------|
+| NO_DEOBLIGATION | 26,835 (61.1%) | $0 |
+| PARTIAL_RES_CUM_POS | 5,900 (13.4%) | $7.8B (53.5%) |
+| RESCISSION | 6,238 (14.2%) | $4.1B (28.1%) |
+| CANCELLATION | 4,566 (10.4%) | $2.5B (17.2%) |
+| ADMIN_OR_PREPAY_ADJ | 394 (0.9%) | $0.2B (1.4%) |
+
+### 2025 Administration Period (Jan 20, 2025+)
+
+Analysis of de-obligations posted after January 20, 2025:
+- **De-obligation transactions:** 379
+- **Awards affected:** 337
+- **Total impact:** ~$1.2 billion (across cancellations, rescissions, and partial rescissions)
+
+**Breakdown by type:**
+```python
+admin_start = pd.to_datetime("2025-01-20")
+recent_deobligations = df[
+    (df['federal_action_obligation'] < 0) & 
+    (df[date_col] >= admin_start)
+]
+# Merge with classification and analyze by label
+```
+
+---
+
+## Case Study: USDA Food for Schools Cancellation
+
+**News Report (March 10, 2025):**  
+> "Governor Healey Denounces President Trump's Decision to Cut $12 Million in Federal Funding to Feed Children, Support Local Farmers in Massachusetts"
+
+**Data Validation:**
+
+| Metric | News Article | USAspending Data | Match? |
+|--------|--------------|------------------|--------|
+| **Recipient** | MA Dept of Elementary & Secondary Education | MA DEPARTMENT OF ELEMENTARY & SECONDARY EDUCATION | ✅ |
+| **Amount** | $12.2 million | -$12,213,570 | ✅ |
+| **Agency** | USDA | DEPARTMENT OF AGRICULTURE | ✅ |
+| **Program** | Local Food for Schools | Local Food for Schools Cooperative Agreement Program | ✅ |
+| **Classification** | Cancellation | CANCELLATION (0 outlays) | ✅ |
+| **Award ID** | Not provided | ASST_NON_AM25CPLFS000C036_012 | ✅ |
+
+**Key Insight:** The de-obligation was officially recorded in **May 2025**, 2 months after the public announcement—demonstrating the reporting lag issue.
+
+**Validation Code:**
+```python
+# Search for the award
+matches = search_by_recipient(
+    "MASSACHUSETTS DEPARTMENT OF ELEMENTARY & SECONDARY EDUCATION", 
+    df_source=df_2025_transactions
+)
+
+# Analyze the specific award
+detailed_award_analysis("ASST_NON_AM25CPLFS000C036_012")
+```
+
+---
+
+## Technical Implementation
+
+### Core Functions
+
+**1. Award Analysis**
+```python
+detailed_award_analysis("ASST_NON_AM25CPLFS000C036_012")
+```
+Displays full transaction history, financial summary, and confidence scoring.
+
+**2. Recipient Search**
+```python
+search_by_recipient("Massachusetts Department", df_source=df_2025_transactions)
+```
+Finds awards by organization name across all 2025 transactions.
+
+**3. Confidence Scoring**
+```python
+_compute_confidence_for_award(award_df)
+```
+Returns classification confidence (0-100%) based on outlay patterns and transaction structure.
+
+### Duplicate Handling
+
+The dataset contains duplicate records due to corrections/resubmissions. Our deduplication logic:
+
+```python
+keys = ['award_id', 'action_date', 'federal_action_obligation']
+sub_clean = (sub.sort_values('last_modified_date')
+               .drop_duplicates(keys, keep='last'))
+```
+
+This keeps the **most recent version** of each unique business event.
+
+**Example from USDA Food for Schools award:**
+```python
+award = "ASST_NON_AM25CPLFS000C036_012"
+sub = df[df['award_id'] == award].copy()
+
+# Raw vs deduplicated comparison
+raw_neg = sub[sub['federal_action_obligation'] < 0]['federal_action_obligation'].sum()
+# Shows: -$24,427,140 (double-counted)
+
+# After deduplication
+clean_neg = sub_clean[sub_clean['federal_action_obligation'] < 0]['federal_action_obligation'].sum()
+# Shows: -$12,213,570 (correct amount)
+```
+
+---
+
+## Data Limitations & Transparency Gaps
+
+### 1. Missing Modification Codes
+- **Codes E (cancellation) and F (rescission) are not in public datasets**
+- Must infer classifications from negative obligations and outlay patterns
+- Cannot definitively distinguish policy decisions from accounting adjustments
+
+### 2. Reporting Lag
+- De-obligations may appear **weeks or months** after the actual decision
+- Real-time tracking is not possible with public data alone
+- Example: USDA Food for Schools cancellation announced March 10, recorded in May
+
+### 3. Outlay Data Gaps
+- Not all awards report outlays consistently
+- Reduces confidence in CANCELLATION vs RESCISSION classification
+
+### 4. Multiple ID Formats
+- Same award may have different IDs across systems
+- Requires searching multiple columns: `award_id_fain`, `award_id_uri`, `assistance_award_unique_key`
+- Our functions automatically search across all ID columns
+
+### 5. COVID-19 Supplemental Data
+The dataset includes COVID-19 supplemental funding columns:
+```python
+covid_awards = df[
+    (df['outlayed_amount_from_COVID-19_supplementals_for_overall_award'].notna()) |
+    (df['obligated_amount_from_COVID-19_supplementals_for_overall_award'].notna())
+]
+```
+This allows tracking of pandemic relief funding separately from regular appropriations.
+
+### 6. Extended Government Shutdown
+The USASpending API and Boston Census Data sources and UI's are currently running in a limited state.
+Updates and continued availablity of data will be dependent on when the government is running again.
+
+---
+
+## File Structure
+
+```
+/id_eda/
+├── eda_final.ipynb                          # Main analysis notebook
+├── Assistance_PrimeTransactions_...csv      # Raw USAspending data
+├── PoC.md                                # This file
+├── EDA_README.txt                           # Technical documentation
+```
+
+---
+
+## Reproducibility
+
+### Requirements
+```
+Python 3.8+
+pandas
+numpy
+matplotlib
+```
+
+### Running the Analysis
+
+**1. Load the data:**
+```python
+import pandas as pd
+import numpy as np
+
+df = pd.read_csv("Assistance_PrimeTransactions_2025-10-09_H19M31S57_1.csv", low_memory=False)
+pd.set_option("display.max_columns", None)
+```
+
+**2. Run the classification pipeline:**
+Execute cells in order:
+- Cell `27cdf780`: Data normalization and type conversion
+- Cell `1ef4b424`: Cumulative tracking and de-obligation flags
+- Cell `cd493824`: Classification and explanation logic
+
+**3. Validate specific awards:**
+```python
+# By award ID
+detailed_award_analysis("ASST_NON_AM25CPLFS000C036_012")
+
+# By recipient name
+search_by_recipient("Massachusetts Department")
+```
+
+**4. Filter to 2025 administration:**
+```python
+df_2025_transactions = df[df[date_col] >= '2025-01-20'].copy()
+
+# Analyze recent de-obligations
+admin_start = pd.to_datetime("2025-01-20")
+recent_deobligations = df[
+    (df['federal_action_obligation'] < 0) & 
+    (df[date_col] >= admin_start)
+]
+```
+
+**5. Generate visualizations:**
+```python
+# Execute cell b5f7d314 to create the bar chart
+# Outputs to: figures/deobligations_by_class_ma_fy21_25.png
+```
+
+All code is self-contained in `eda_final.ipynb`.
+
+---
+
+## Next Steps
+
+### Phase 2 Enhancements
+- [ ] Add agency-level analysis (which departments rescind most?)
+- [ ] Integrate with news APIs for real-time validation (dependent on government shutdown)
+- [ ] Track COVID-19 supplemental funding separately
+- [ ] Add affected demographic groups, communities, regions, municipalities, and awards most affected
+
+### Technical Improvements
+- [ ] API integration with USAspending for live data pulls
+- [ ] Dashboard visualization (Tableu?)
+
+### Analysis Extensions
+- [ ] Compare agency patterns 
+- [ ] Analyze by congressional district
+- [ ] Track specific program types (education, infrastructure, etc.)
+---
+
+## Quick Start Guide
+
+### Validate a News Article
+
+**Scenario:** You see a news article about a cancelled grant but want to verify the details.
+
+```python
+# Step 1: Load the notebook and run all setup cells (df219ade → cd493824)
+
+# Step 2: Search for the recipient organization
+matches = search_by_recipient("ORGANIZATION NAME", df_source=df_2025_transactions)
+
+# Step 3: Identify the award ID from the results, then analyze
+detailed_award_analysis("AWARD_ID_HERE")
+
+# Step 4: Compare the output to the news article:
+# - Does the dollar amount match?
+# - Does the classification match (CANCELLATION vs RESCISSION)?
+# - Does the date align (accounting for reporting lag)?
+```
+
+### Track Current Administration De-obligations
+
+```python
+# Filter to Jan 20, 2025 onwards
+admin_start = pd.to_datetime("2025-01-20")
+recent_deobligations = df[
+    (df['federal_action_obligation'] < 0) & 
+    (df[date_col] >= admin_start)
+]
+
+# Merge with classifications
+recent_with_labels = recent_deobligations.merge(
+    m1[['award_id', 'label']], on='award_id', how='left'
+)
+
+# Summary by type
+by_class_2025 = (
+    recent_with_labels[
+        recent_with_labels['label'].isin(['CANCELLATION', 'RESCISSION', 'PARTIAL_RES_CUM_POS'])
+    ]
+    .groupby('label')['federal_action_obligation'].sum()
+)
+
+print("Total Impact:", fmt_usd(abs(by_class_2025.sum())))
+```
+
+---
+
+## Contact & Attribution
+
+**Developed for:** Senator Ed Markey's Office  
+**Analysis Period:** FY2021–FY2025 (through October 2025)  
+**Data Source:** [USAspending.gov](https://www.usaspending.gov/)  
+**Methodology Reference:** Cumulative obligation tracking with outlay-aware classification
+
+**Key Contributors:**
+- Classification logic 
+- Validation workflow developed for Congressional oversight
+- Confidence scoring system for classification uncertainty
+
+---
+
+## Frequently Asked Questions
+
+**Q: Why don't the numbers match exactly between your analysis and news reports?**  
+A: De-obligations may be reported in stages, corrected over time, or rounded differently. Our analysis uses the most recent official USAspending data. Always check the `last_modified_date` field.
+
+**Q: What's the difference between RESCISSION and CANCELLATION?**  
+A: RESCISSION means money was paid out (outlays > 0) then clawed back. CANCELLATION means the award was terminated before any money was disbursed (outlays = 0).
+
+**Q: Why do I see duplicate transactions for the same award?**  
+A: Agencies submit corrections and updates. Look for `correction_delete_indicator_code` and `last_modified_date`. Our deduplication logic keeps the most recent version.
+
+**Q: Can I use this for other states?**  
+A: Yes! Download the Assistance Prime Transactions file for your state from USAspending.gov and follow the same notebook workflow.
+
+**Q: How often should I refresh the data?**  
+A: USAspending updates daily, but meaningful de-obligation patterns emerge monthly. Recommended: monthly updates for tracking, weekly for breaking news validation. 
+Once API pulling has been implemented, this will not be a problem. 
+
+---
+
+## License & Usage
+
+This analysis uses publicly available federal spending data. The methodology and code are provided for government oversight and public accountability purposes.
+
+**Citation:**  
+> Federal Grant Cancellation & Rescission Tracking: Proof of Concept. Massachusetts Federal Assistance Awards (FY2021–FY2025). Analysis conducted for Senator Ed Markey's Office, 2025.
+
+**Disclaimer:**  
+This analysis is based on publicly available data and represents an independent assessment. Classifications are inferred from transaction patterns and may not reflect official agency determinations.
+
+---
+
+## Appendix: Technical Details
+
+### Classification Algorithm Logic
+
+The `classify_and_explain()` function uses a decision tree:
+
+```
+IF final_cumulative_obligation <= 0:
+    IF outlays > 0:
+        → RESCISSION (money was paid, then clawed back)
+    ELSE:
+        → CANCELLATION (never paid out)
+ELSE (final_cumulative_obligation > 0):
+    IF any_negative_transactions AND outlays > 0:
+        → PARTIAL_RES_CUM_POS (partial reduction, still active)
+    ELIF any_negative_transactions AND outlays == 0:
+        → ADMIN_OR_PREPAY_ADJ (administrative adjustment)
+    ELSE:
+        → NO_DEOBLIGATION (no negative transactions)
+```
+
+### Confidence Scoring Factors
+
+The `_compute_confidence_for_award()` function weighs:
+1. **Outlay ratio before de-obligation** (40 points)
+2. **Final outlay vs obligation relationship** (30 points)
+3. **Pattern of de-obligations** (15 points)
+4. **Administrative characteristics** (50 points for clear admin adjustments)
+
+### Data Quality Checks
+
+Run these to verify data integrity:
+```python
+# Check for missing award IDs
+assert df['award_id'].notna().all()
+
+# Verify date parsing
+assert df[date_col].notna().sum() > 0.99 * len(df)
+
+# Confirm classification totals
+assert m1['label'].value_counts().sum() == UNIQUE_AWARDS
+
+# Validate dollar amounts
+assert abs(m1['total_obligation_amount'].sum() - df.groupby('award_id')['federal_action_obligation'].sum().sum()) < 1.0
+```
+
+---
+
+**Last Updated:** November 2025  
+**Version:** 1.0 (Proof of Concept)

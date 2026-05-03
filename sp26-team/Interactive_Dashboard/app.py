@@ -125,6 +125,24 @@ st.markdown(
           padding-left: 0.25rem;
           padding-right: 0.25rem;
         }
+        [data-testid="stHeader"] {
+          display: none !important;
+        }
+        [data-testid="stToolbar"] {
+          display: none !important;
+        }
+        [data-testid="stDecoration"] {
+          display: none !important;
+          }
+        
+        #MainMenu {
+        # visibility: hidden !important;
+        }
+        footer {
+          visibility: hidden !important;
+          }
+         header {visibility: hidden !important;
+         }
       }
     </style>
     """,
